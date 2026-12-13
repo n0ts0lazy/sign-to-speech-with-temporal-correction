@@ -23,3 +23,5 @@ If anyone needs help configuring the repository for future research feel free to
 **Dharun**: dhrn0625[at]gmail[dot]com  
 **Lalith**: lalithakilesh023[at]gmail[dot]com  
 **Sanjay**: b[dot]sanjaykumar2000[at]gmail[dot]com  
+
+[**V1-optimized**](https://github.com/n0ts0lazy/sign-to-speech-with-temporal-correction/tree/v1-optimized) · [Download the paper-match and optimized model files](https://github.com/n0ts0lazy/sign-to-speech-with-temporal-correction/releases/tag/v1.0-optimized)
