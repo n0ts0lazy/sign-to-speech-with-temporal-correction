@@ -1,103 +1,151 @@
-import os, sys
+"""Run the V1 webcam and ONNX ensemble in one native process.
 
-# --- Hardcode CUDA and cuDNN paths for Windows ---
-if sys.platform.startswith("win"):
-    # Adjust these if your versions change
-    cuda_ver = "v12.4"  # your active CUDA version
-    cudnn_path = r"C:\Program Files\NVIDIA\CUDNN\v9.14\bin\12.9"
-    cuda_path = rf"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\{cuda_ver}\bin"
+The preprocessing and score calculation intentionally preserve the historical
+V1 webcam path for reconstruction comparisons.  In particular, the reported
+``legacy score`` is the maximum of the raw model outputs after truncating both
+outputs to the smaller width and averaging them by index.
+"""
 
-    for p in [cuda_path, cudnn_path]:
-        if os.path.exists(p):
-            os.add_dll_directory(p)
-            print(f"🔗 Added DLL path: {p}")
-        else:
-            print(f"⚠️ Missing expected path: {p}")
-
-import socket, struct, pickle, cv2, numpy as np, onnxruntime as ort
 from collections import deque
-
-HOST, PORT = "0.0.0.0", 8485
-SEQ_LEN, IMG_SIZE = 16, 224
-SHOW_PREVIEW = False  # ✅ Set True if you want to see the webcam on Windows
-
-print("📸 Initializing webcam on Windows host...")
-cap = cv2.VideoCapture(0)
-if not cap.isOpened():
-    raise RuntimeError("❌ Could not open webcam.")
-
-# --- Select execution provider ---
-providers = ort.get_available_providers()
-if "CUDAExecutionProvider" in providers:
-    EP = ["CUDAExecutionProvider", "CPUExecutionProvider"]
-    print("✅ Using GPU (CUDAExecutionProvider)")
+if __package__:
+    from .classifier_map import read_map, predict_label
 else:
-    EP = ["CPUExecutionProvider"]
-    print("⚠️ GPU not available — using CPU")
+    from classifier_map import read_map, predict_label
+from pathlib import Path
+import time
 
-# --- Load models ---
-print("🧠 Loading ONNX models...")
-resnet_sess = ort.InferenceSession("./models/model_inter/resnet_asl_fp32.onnx", providers=EP)
-mvit_sess   = ort.InferenceSession("./models/model_inter/mvit_wlasl_fp32.onnx", providers=EP)
-print("✅ Models loaded successfully")
+import cv2
+import numpy as np
+import onnxruntime as ort
 
-frame_buffer = deque(maxlen=SEQ_LEN)
 
-# --- Set up socket server ---
-server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-server.bind((HOST, PORT))
-server.listen(1)
-print(f"📡 Waiting for WSL to connect on port {PORT}...")
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+MODEL_DIR = PROJECT_ROOT / "models" / "optimized_version"
+CONFIG_DIR = PROJECT_ROOT / "config"
+SEQ_LEN = 16
+IMG_SIZE = 224
+SHOW_PREVIEW = True
+CAMERA_INDEX = 0
 
-client, addr = server.accept()
-print(f"🔗 Connected to {addr}")
 
-try:
-    while True:
-        ret, frame = cap.read()
-        if not ret:
-            continue
+def _load_labels(filename):
+    path = CONFIG_DIR / filename
+    labels = read_map(path)
+    print(f"Loaded {len(labels)} labels from {path.name}.")
+    return labels
 
-        img = cv2.resize(frame, (IMG_SIZE, IMG_SIZE))
-        img_np = img.transpose(2, 0, 1).astype(np.float32) / 255.0
-        frame_buffer.append(img_np)
 
-        # --- Show preview on Windows if desired ---
-        if SHOW_PREVIEW:
-            cv2.imshow("Webcam (Host)", frame)
-            if cv2.waitKey(1) & 0xFF == ord('q'):
+def _select_providers():
+    available = ort.get_available_providers()
+    if "CUDAExecutionProvider" in available:
+        if hasattr(ort, "preload_dlls"):
+            ort.preload_dlls()
+        print("Using ONNX Runtime CUDA provider with CPU fallback.")
+        return ["CUDAExecutionProvider", "CPUExecutionProvider"]
+    print("CUDA provider unavailable; using CPU.")
+    return ["CPUExecutionProvider"]
+
+
+def _legacy_score(resnet_output, mvit_output):
+    """Return the historical V1 truncated, raw-output average."""
+    shared_width = min(resnet_output.shape[1], mvit_output.shape[1])
+    scores = 0.5 * resnet_output[:, :shared_width] + 0.5 * mvit_output[:, :shared_width]
+    label_index = int(np.argmax(scores))
+    legacy_score = float(np.max(scores))
+    return label_index, legacy_score
+
+
+def webcam_frame(frame):
+    resized = cv2.resize(frame, (IMG_SIZE, IMG_SIZE))
+    return resized.transpose(2, 0, 1).astype(np.float32) / 255.0
+
+
+def webcam_inputs(frame_buffer):
+    return (np.expand_dims(frame_buffer[-1], axis=0),
+            np.expand_dims(np.stack(frame_buffer, axis=1), axis=0))
+
+
+def run_webcam():
+    """Capture webcam frames, infer locally, and show the annotated preview."""
+    model_path = MODEL_DIR / "dual.onnx"
+    print(f"Loading dual classifier from {model_path}")
+    session = ort.InferenceSession(str(model_path), providers=_select_providers())
+
+    asl_labels = _load_labels("labels_asl.json")
+    wlasl_labels = _load_labels("labels_wlasl.json")
+    widths = {output.name: output.shape[-1] for output in session.get_outputs()}
+    for key, names in (("resnet_output", asl_labels), ("mvit_output", wlasl_labels)):
+        if widths.get(key) != len(names):
+            raise ValueError("ONNX classifier width differs from its label map")
+    frame_buffer = deque(maxlen=SEQ_LEN)
+    capture = cv2.VideoCapture(CAMERA_INDEX)
+    if not capture.isOpened():
+        capture.release()
+        raise RuntimeError(f"Could not open webcam at camera index {CAMERA_INDEX}.")
+
+    fps = 0.0
+    frame_count = 0
+    fps_started = time.perf_counter()
+    last_asl = "Warming up"
+    last_wlasl = "Warming up"
+    last_legacy_score = None
+
+    print("Webcam inference is running. Press Q in the preview window to stop.")
+    try:
+        while True:
+            ok, frame = capture.read()
+            if not ok:
+                print("Could not read a webcam frame; stopping.")
                 break
 
-        if len(frame_buffer) < SEQ_LEN:
-            continue
+            # Preserve V1 preprocessing: direct square resize, BGR channels,
+            # CHW float32 values scaled to [0, 1].
+            image = webcam_frame(frame)
+            frame_buffer.append(image)
 
-        resnet_in = np.expand_dims(img_np, axis=0)                    # (1,3,224,224)
-        mvit_in   = np.expand_dims(np.stack(frame_buffer, axis=1), 0) # (1,3,T,224,224)
+            frame_count += 1
+            elapsed = time.perf_counter() - fps_started
+            if elapsed >= 1.0:
+                fps = frame_count / elapsed
+                frame_count = 0
+                fps_started = time.perf_counter()
 
-        resnet_out = resnet_sess.run(None, {resnet_sess.get_inputs()[0].name: resnet_in})[0]
-        mvit_out   = mvit_sess.run(None, {mvit_sess.get_inputs()[0].name: mvit_in})[0]
+            if len(frame_buffer) == SEQ_LEN:
+                resnet_input, mvit_input = webcam_inputs(frame_buffer)
+                resnet_output, mvit_output = session.run(
+                    ["resnet_output", "mvit_output"],
+                    {"resnet_input": resnet_input, "mvit_input": mvit_input},
+                )
 
-        min_dim = min(resnet_out.shape[1], mvit_out.shape[1])
-        probs = 0.5 * resnet_out[:, :min_dim] + 0.5 * mvit_out[:, :min_dim]
-        pred_idx, confidence = int(np.argmax(probs)), float(np.max(probs))
+                _, last_legacy_score = _legacy_score(resnet_output, mvit_output)
+                last_asl = predict_label(resnet_output, asl_labels)
+                last_wlasl = predict_label(mvit_output, wlasl_labels)
+                print(
+                    f"ResNet label: {last_asl:20s} | MViT label: {last_wlasl:20s} | "
+                    f"legacy score: {last_legacy_score:.3f}"
+                )
 
-        # --- Encode and send frame + results ---
-        _, jpeg_buf = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
-        frame_bytes = jpeg_buf.tobytes()
+            if SHOW_PREVIEW:
+                preview = frame.copy()
+                score_text = (
+                    "legacy score: warming up"
+                    if last_legacy_score is None
+                    else f"legacy score: {last_legacy_score:.3f}"
+                )
+                cv2.putText(preview, f"ASL: {last_asl}", (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 255, 0), 2)
+                cv2.putText(preview, f"WLASL: {last_wlasl}", (10, 56), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 255, 0), 2)
+                cv2.putText(preview, score_text, (10, 84), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
+                cv2.putText(preview, f"FPS: {fps:.1f}", (10, 112), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
+                cv2.imshow("Sign2Speech V1 Webcam", preview)
+                if cv2.waitKey(1) & 0xFF == ord("q"):
+                    break
+    except KeyboardInterrupt:
+        print("\nWebcam inference stopped by user.")
+    finally:
+        capture.release()
+        cv2.destroyAllWindows()
+        print("Webcam and preview closed.")
 
-        payload = pickle.dumps({
-            "label_idx": pred_idx,
-            "confidence": confidence,
-            "frame": frame_bytes
-        })
-        client.sendall(struct.pack("!I", len(payload)) + payload)
 
-except KeyboardInterrupt:
-    print("\n🛑 Host stream stopped by user.")
-finally:
-    cap.release()
-    cv2.destroyAllWindows()
-    client.close()
-    server.close()
-    print("✅ Closed connections cleanly.")
+if __name__ == "__main__":
+    run_webcam()

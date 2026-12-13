@@ -1,25 +1,40 @@
-import os, random, shutil
+"""Recreate V1's random per-class split without moving shared source images."""
+import random
+import shutil
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
-# Original validation data of dataset is too small hence taking 10% of training data as validation data
-train_dir = Path("./data/labeled/train")
-val_dir = Path("./data/labeled/val")
-val_ratio = 0.1  # 10% of data per class
+if __package__:
+    from .v1_paths import ASL, LABELED
+else:
+    from v1_paths import ASL, LABELED
 
-os.makedirs(val_dir, exist_ok=True)
 
-for class_dir in train_dir.iterdir():
-    if not class_dir.is_dir():
-        continue
+def main():
+    source = ASL / "asl_alphabet_train" / "asl_alphabet_train"
+    if LABELED.exists():
+        raise FileExistsError(f"Preserving the existing V1 split at {LABELED}")
+    classes = sorted(folder for folder in source.iterdir() if folder.is_dir())
+    if not classes:
+        raise ValueError(f"No image classes found in {source}")
 
-    images = list(class_dir.glob("*.jpg"))
-    random.shuffle(images)
-    n_val = max(1, int(len(images) * val_ratio))
-    val_class_dir = val_dir / class_dir.name
-    val_class_dir.mkdir(parents=True, exist_ok=True)
+    LABELED.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=LABELED.parent) as temporary:
+        split = Path(temporary) / "labeled"
+        for folder in classes:
+            images = list(folder.glob("*.jpg"))
+            if len(images) < 2:
+                raise ValueError(f"Too few images in {folder}")
+            random.shuffle(images)
+            count = max(1, int(len(images) * 0.1))
+            for group, subset in (("val", images[:count]), ("train", images[count:])):
+                target = split / group / folder.name
+                target.mkdir(parents=True)
+                for image in subset:
+                    shutil.copy2(image, target / image.name)
+        split.rename(LABELED)
+    print(f"Created V1 training and validation folders in {LABELED}")
 
-    for img in images[:n_val]:
-        shutil.move(str(img), val_class_dir / img.name)
 
-print("Created validation split in data/labeled/val/")
-
+if __name__ == "__main__":
+    main()

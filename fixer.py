@@ -4,10 +4,10 @@ import numpy as np
 from multiprocessing import Pool, cpu_count
 from tqdm import tqdm
 
-# === Config (same as original) ===
-INPUT_DIR = "data/video/videos"
-OUTPUT_DIR = "data/video/processed"
-os.makedirs(OUTPUT_DIR, exist_ok=True)
+from src.v1_paths import VIDEO, WLASL
+
+INPUT_DIR = WLASL / "videos"
+OUTPUT_DIR = VIDEO / "processed"
 
 # Change to how many workers you want (defaults to all physical cores)
 NUM_WORKERS = max(1, cpu_count() - 2)
@@ -60,6 +60,9 @@ def process_video(video_path: str):
 
 
 def main():
+    if not INPUT_DIR.is_dir():
+        raise FileNotFoundError(INPUT_DIR)
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     # Collect all .mp4 files recursively (same behavior as before)
     all_videos = []
     for root, _, files in os.walk(INPUT_DIR):

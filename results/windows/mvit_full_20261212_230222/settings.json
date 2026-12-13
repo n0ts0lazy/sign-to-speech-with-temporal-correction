@@ -1,0 +1,15 @@
+{
+  "pilot": "results\\windows\\mvit_pilot_20261212_224926",
+  "buffered": true,
+  "initialization": "C:\\Users\\gamin\\.cache\\torch\\hub\\checkpoints\\mvit_v2_s-ae3be167.pth",
+  "precision": "BF16 autocast",
+  "batch_size": 6,
+  "seed": 42,
+  "input": {
+    "rgb": true,
+    "frames": 16,
+    "size": 224,
+    "mean": 0.45,
+    "std": 0.225
+  }
+}

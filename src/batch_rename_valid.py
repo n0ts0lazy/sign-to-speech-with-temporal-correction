@@ -1,21 +1,23 @@
-import os
+"""Optional V1 step that adds the original test examples to validation."""
 import shutil
-from pathlib import Path
 
-# Source folder (where _test files currently are)
-src_dir = Path("data/labeled/asl_alphabet_test")
+if __package__:
+    from .v1_paths import ASL, LABELED
+else:
+    from v1_paths import ASL, LABELED
 
-# Destination base (val folder)
-dest_base = Path("data/labeled/val")
 
-moved = 0
-for img_path in src_dir.glob("*_test.jpg"):
-    label = img_path.stem.split("_")[0]  # extract 'A' from 'A_test'
-    new_name = f"{label}00.jpg"
-    dest_dir = dest_base / label
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    dest_path = dest_dir / new_name
-    shutil.move(str(img_path), dest_path)
-    moved += 1
+def main():
+    source = ASL / "asl_alphabet_test" / "asl_alphabet_test"
+    validation = LABELED / "val"
+    if not validation.is_dir():
+        raise FileNotFoundError("Prepare the image split with force_train_split.py first.")
+    for image in source.glob("*_test.jpg"):
+        label = image.stem.split("_")[0]
+        target = validation / label / f"{label}00.jpg"
+        if not target.exists():
+            shutil.copy2(image, target)
 
-print(f"Moved and renamed {moved} files into {dest_base}/<label>/")
+
+if __name__ == "__main__":
+    main()

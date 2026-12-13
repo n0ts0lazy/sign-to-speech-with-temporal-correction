@@ -1,6 +1,5 @@
 import json
 import random
-import os
 from tqdm import tqdm
 
 def stratified_split(json_path, output_path, seed=42):
@@ -68,15 +67,13 @@ def stratified_split(json_path, output_path, seed=42):
 
 
 if __name__ == "__main__":
-    import os
+    if __package__:
+        from .v1_paths import VIDEO
+    else:
+        from v1_paths import VIDEO
 
-    base_dir = os.path.dirname(os.path.abspath(__file__))
-    input_path = os.path.join(base_dir, "../data/video/WLASL_rebuilt.json")
-    output_path = os.path.join(base_dir, "../data/video/WLASL_stratified.json")
-
-    # Normalize and expand user paths (safe for WSL, Linux, or Windows)
-    input_path = os.path.abspath(os.path.expanduser(input_path))
-    output_path = os.path.abspath(os.path.expanduser(output_path))
+    input_path = VIDEO / "WLASL_rebuilt.json"
+    output_path = VIDEO / "WLASL_stratified.json"
 
     print(f"[INFO] Input: {input_path}")
     print(f"[INFO] Output: {output_path}")

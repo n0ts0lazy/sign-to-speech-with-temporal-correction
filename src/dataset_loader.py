@@ -2,28 +2,16 @@ import os
 from torch.utils.data import DataLoader
 from torchvision import datasets, transforms
 
-def get_dataloaders(batch_size=32, num_workers=2, image_size=224):
-    """
-    Returns PyTorch dataloaders for training and validation datasets.
-    Automatically detects project root so it works from any directory
-    (src scripts, notebooks, or external imports).
-    """
+if __package__:
+    from .v1_paths import LABELED
+else:
+    from v1_paths import LABELED
 
-    # --- Try to detect the project root dynamically ---
-    # (works whether running from /src, /notebooks, or project root)
-    project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-    data_root = os.path.join(project_root, "data", "labeled")
 
-    # Fallback: if not found, try one level higher (common when using Jupyter)
-    if not os.path.exists(data_root):
-        project_root = os.path.abspath(os.path.join(project_root, ".."))
-        data_root = os.path.join(project_root, "data", "labeled")
-
-    # Now resolve all four paths explicitly
-    train_dir = os.path.join(data_root, "train")
-    val_dir = os.path.join(data_root, "val")
-    unlabeled_dir = os.path.join(project_root, "data", "unlabeled")  # optional, future use
-    checkpoints_dir = os.path.join(project_root, "models", "checkpoints")
+def get_dataloaders(batch_size=32, num_workers=2, image_size=224,
+                    val_workers=None, prefetch=4):
+    train_dir = LABELED / "train"
+    val_dir = LABELED / "val"
 
     # --- Sanity checks ---
     for path_name, path_value in {
@@ -33,7 +21,7 @@ def get_dataloaders(batch_size=32, num_workers=2, image_size=224):
         if not os.path.exists(path_value):
             raise FileNotFoundError(
                 f"{path_name} not found at: {path_value}\n"
-                "Make sure your dataset is extracted correctly under 'data/labeled/'."
+                "Prepare the V1 image split with force_train_split.py."
             )
 
     # --- Normalization (ImageNet mean/std for pretrained models)
@@ -65,17 +53,20 @@ def get_dataloaders(batch_size=32, num_workers=2, image_size=224):
         train_dataset,
         batch_size=batch_size,
         shuffle=True,
-        num_workers=os.cpu_count(),
+        num_workers=num_workers,
         pin_memory=True,
-        prefetch_factor=4,
-        persistent_workers=True
+        prefetch_factor=prefetch if num_workers else None,
+        persistent_workers=num_workers > 0
     )
 
+    if val_workers is None:
+        val_workers = num_workers
     val_loader = DataLoader(
         val_dataset,
         batch_size=batch_size,
         shuffle=False,
-        num_workers=os.cpu_count(),
+        num_workers=val_workers,
+        persistent_workers=val_workers > 0,
         pin_memory=True
     )
 
@@ -83,7 +74,7 @@ def get_dataloaders(batch_size=32, num_workers=2, image_size=224):
 
     # --- Summary printout ---
     print(f" Dataset paths resolved:")
-    print(f"   Project root     : {project_root}")
+    print(f"   Image split      : {LABELED}")
     print(f"   Train directory  : {train_dir}")
     print(f"   Validation dir   : {val_dir}")
     print(f"\nLoaded {len(class_names)} classes.")

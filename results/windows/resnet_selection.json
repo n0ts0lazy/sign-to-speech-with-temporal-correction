@@ -1,0 +1,22 @@
+{
+  "paper": {
+    "epoch": 37,
+    "train_acc": 99.98084291187739,
+    "val_acc": 99.97708524289642,
+    "role": "paper",
+    "architecture": "resnet",
+    "score": -0.0191570881226113,
+    "paper_train_target": 100.0,
+    "class_count": 29
+  },
+  "best": {
+    "epoch": 7,
+    "train_acc": 99.85696040868454,
+    "val_acc": 100.0,
+    "role": "best",
+    "architecture": "resnet",
+    "score": 100.0,
+    "paper_train_target": 100.0,
+    "class_count": 29
+  }
+}

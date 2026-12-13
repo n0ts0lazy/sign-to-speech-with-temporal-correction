@@ -1,6 +1,9 @@
 import os
 import json
+import hashlib
+from pathlib import Path
 import cv2
+import numpy as np
 import torch
 from torch.utils.data import Dataset, DataLoader
 
@@ -12,8 +15,26 @@ RESIZE_HW = (224, 224)  # height, width for MViT
 # =====================================================
 
 
+def cache_path(video_path, directory):
+    # Content keys also let identical clips share storage across splits.
+    digest = hashlib.sha256(Path(video_path).read_bytes()).hexdigest()
+    return Path(directory) / f"rgb-v1-{MAX_FRAMES}-{RESIZE_HW[0]}x{RESIZE_HW[1]}-{digest}.npy"
+
+
+def read_cached_frames(path, *, pixels=False):
+    try:
+        frames = np.load(path, allow_pickle=False)
+    except (OSError, ValueError, EOFError):
+        return None
+    if frames.dtype != np.uint8 or frames.shape != (MAX_FRAMES, 3, *RESIZE_HW):
+        return None
+    tensor = torch.from_numpy(frames)
+    return tensor if pixels else tensor.float() / 255.0
+
+
 class WLASLDataset(Dataset):
-    def __init__(self, json_path, video_root, split="train", transform=None):
+    def __init__(self, json_path, video_root, split="train", transform=None, *, pixels=False):
+        self.pixels = pixels
         self.video_root = video_root
         self.transform = transform
 
@@ -42,7 +63,18 @@ class WLASLDataset(Dataset):
         return {"video": frames, "label": label}
 
     def load_video_frames(self, video_path):
+        directory = os.environ.get("SIGN2SPEECH_MVIT_CACHE")
+        if directory:
+            cached = read_cached_frames(cache_path(video_path, directory), pixels=self.pixels)
+            if cached is not None:
+                return cached
+        frames = self.decode_video(video_path, strict=self.pixels)
+        return frames.mul(255).round_().byte() if self.pixels else frames
+
+    @staticmethod
+    def decode_video(video_path, *, strict=False):
         cap = cv2.VideoCapture(video_path)
+        expected = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) if strict else None
         frames = []
 
         while cap.isOpened():
@@ -61,6 +93,9 @@ class WLASLDataset(Dataset):
             frames.append(frame_tensor)
 
         cap.release()
+
+        if strict and (not frames or len(frames) != expected):
+            raise ValueError(f"Incomplete decode of {video_path}: {len(frames)} of {expected} frames")
 
         # Handle missing or empty video
         if len(frames) == 0:
@@ -98,9 +133,14 @@ def pad_collate_fn(batch):
 # Example Usage (only runs if file executed directly)
 # =====================================================
 if __name__ == "__main__":
+    if __package__:
+        from .v1_paths import MANIFEST, VIDEO
+    else:
+        from v1_paths import MANIFEST, VIDEO
+
     ds = WLASLDataset(
-        json_path="../data/video/WLASL_rebuilt.json",
-        video_root="../data/video/transcoded",
+        json_path=MANIFEST,
+        video_root=VIDEO / "transcoded",
         split="train",
     )
 

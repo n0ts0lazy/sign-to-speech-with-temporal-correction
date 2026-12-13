@@ -1,0 +1,22 @@
+{
+  "paper": {
+    "epoch": 11,
+    "train_acc": 70.58576527398698,
+    "val_acc": 33.70786516853933,
+    "role": "paper",
+    "architecture": "mvit",
+    "score": -2.454234726013027,
+    "paper_train_target": 73.04,
+    "class_count": 2000
+  },
+  "best": {
+    "epoch": 15,
+    "train_acc": 87.31191825880047,
+    "val_acc": 36.08273748723187,
+    "role": "best",
+    "architecture": "mvit",
+    "score": 36.08273748723187,
+    "paper_train_target": 73.04,
+    "class_count": 2000
+  }
+}

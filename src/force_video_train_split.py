@@ -5,6 +5,12 @@ import shutil
 from tqdm import tqdm
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+if __package__:
+    from .v1_paths import VIDEO, WLASL
+else:
+    from v1_paths import VIDEO, WLASL
+
+
 def safe_copy_or_link(src, dst, move=False):
     """Copy, move, or hard-link a file safely."""
     if os.path.exists(dst):
@@ -24,9 +30,9 @@ def safe_copy_or_link(src, dst, move=False):
 
 
 def force_video_split_with_metadata(
-    root_dir="data/video/processed",
-    output_root="data/video",
-    metadata_path="data/video/WLASL_v0.3.json",
+    root_dir=VIDEO / "processed",
+    output_root=VIDEO,
+    metadata_path=WLASL / "WLASL_v0.3.json",
     train_ratio=0.7,
     val_ratio=0.2,
     test_ratio=0.1,
@@ -106,7 +112,7 @@ def force_video_split_with_metadata(
                 updated_entries += 1
 
     # --- Save updated metadata ---
-    updated_path = os.path.join(os.path.dirname(metadata_path), "WLASL_v0.3_updated.json")
+    updated_path = os.path.join(output_root, "WLASL_v0.3_updated.json")
     with open(updated_path, "w") as f:
         json.dump(metadata, f, indent=4)
 
@@ -132,9 +138,9 @@ def force_video_split_with_metadata(
 
 if __name__ == "__main__":
     force_video_split_with_metadata(
-        root_dir="data/video/processed",
-        output_root="data/video",
-        metadata_path="data/video/WLASL_v0.3.json",
+        root_dir=VIDEO / "processed",
+        output_root=VIDEO,
+        metadata_path=WLASL / "WLASL_v0.3.json",
         train_ratio=0.7,
         val_ratio=0.2,
         test_ratio=0.1,

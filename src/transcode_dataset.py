@@ -1,8 +1,7 @@
-#!/usr/bin/env python3
 """
 WLASL Transcoder (CPU-only, stable)
 
-✅ Converts all videos in data/video/processed → data/video/transcoded
+✅ Converts all videos in V1.0/video/processed → V1.0/video/transcoded
 ✅ Rescales to 426x240 (16:9), maintains aspect ratio
 ✅ Normalizes FPS to 25
 ✅ Trims clips to ≤10 seconds (centered)
@@ -20,10 +19,13 @@ from multiprocessing import Pool, cpu_count
 from tqdm import tqdm
 
 
-# ---------- CONFIG ----------
-BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-INPUT_DIR = os.path.join(BASE_DIR, "data", "video", "processed")
-OUTPUT_DIR = os.path.join(BASE_DIR, "data", "video", "transcoded")
+if __package__:
+    from .v1_paths import VIDEO
+else:
+    from v1_paths import VIDEO
+
+INPUT_DIR = VIDEO / "processed"
+OUTPUT_DIR = VIDEO / "transcoded"
 
 TARGET_WIDTH = 426     # 240p width
 TARGET_HEIGHT = 240    # 240p height

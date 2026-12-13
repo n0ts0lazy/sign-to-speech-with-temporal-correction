@@ -8,3 +8,9 @@ create_folder_tree.py
 *.onnx
 *.data
 !*.json
+__pycache__/
+*.pt
+.ipynb_checkpoints/
+/results/windows/**/*.log
+/results/windows/**/progress.txt
+/models/

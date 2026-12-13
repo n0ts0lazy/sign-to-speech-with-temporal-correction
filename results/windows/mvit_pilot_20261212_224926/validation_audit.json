@@ -1,0 +1,8 @@
+{
+  "val_acc": 0.07660878447395301,
+  "val_hits": 3,
+  "val_size": 3916,
+  "nonoverlap_acc": 0.08262186725419994,
+  "nonoverlap_hits": 3,
+  "nonoverlap_size": 3631
+}
